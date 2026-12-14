@@ -12,7 +12,7 @@ PowerShell tasks also require [PowerShell 7](https://aka.ms/powershell).
 Install the beta from NuGet:
 
 ```powershell
-dotnet tool install --global MysterNybble.Runx --version 1.0.0-beta.2
+dotnet tool install --global MysterNybble.Runx --version 1.0.0-beta.3
 ```
 
 Update to the latest version, including betas:
@@ -382,8 +382,8 @@ Once the policy is configured and the release commit is tested, push a tag
 matching the version in the project file:
 
 ```powershell
-git tag v1.0.0-beta.2
-git push origin v1.0.0-beta.2
+git tag v1.0.0-beta.3
+git push origin v1.0.0-beta.3
 ```
 
 The tag run checks that the version and tag match, publishes the verified
