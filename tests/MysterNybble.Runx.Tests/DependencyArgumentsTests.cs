@@ -186,7 +186,9 @@ public sealed class DependencyArgumentsTests
             """);
         StringWriter error = new();
 
-        int code = await RunAsync(directory.Path, ["release"], new DefaultProcessRunner(), error: error);
+        int code = await RunxCli.RunAsync(
+            ["release"], new StringWriter(), error, new DefaultProcessRunner(), new FakeTaskSelector(), directory.Path,
+            new PersonalTasksSettings(Path.Combine(directory.Path, "home"), new FakeGitClient()), CancellationToken.None);
 
         Assert.Equal(0, code);
         Assert.Equal("--standby\ntwo words\na\"b\n&|%!\n", File.ReadAllText(System.IO.Path.Combine(directory.Path, "actual.txt")));

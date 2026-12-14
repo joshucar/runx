@@ -216,6 +216,9 @@ eng/tasks/
   file-based app), `.cmd` and `.bat` with `cmd` on Windows, and `.sh` with `sh`.
   Other files run through their `#!` line, or directly when executable on Linux
   and macOS. Files that are none of these, such as a README, are ignored.
+- Each `.cs` script reuses a build folder under `RUNX_HOME/builds` (by default
+  `~/.runx/builds`). Overlapping runs use separate folders so one can rebuild
+  while another is still running.
 - When several scripts share a name, Windows prefers `.ps1`, `.cmd`, `.bat`,
   `.cs`, then `.sh`; Linux and macOS prefer `.sh`, then `.ps1` and `.cs`.
 - Scripts run from the repo root, and arguments after `--` go to the script:

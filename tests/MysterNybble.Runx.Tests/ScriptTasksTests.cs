@@ -77,7 +77,8 @@ public sealed class ScriptTasksTests
         Assert.Equal(["-NoLogo", "-NoProfile", "-File", "eng/tasks/build.ps1"], windows["build"].Args!);
         Assert.EndsWith("build.sh", unix["build"].Args!.LastOrDefault() ?? unix["build"].Command, StringComparison.Ordinal);
         Assert.Equal("dotnet", windows["hello"].Command);
-        Assert.Equal(["run", "--file", "eng/tasks/hello.cs", "--"], windows["hello"].Args!);
+        Assert.Equal(["run", "--file", "eng/tasks/hello.cs", "--artifacts-path", "<build-slot>", "--"], windows["hello"].Args!);
+        Assert.Equal(windows["hello"].Args, unix["hello"].Args);
     }
 
     [Fact]
@@ -368,6 +369,82 @@ public sealed class ScriptTasksTests
     }
 
     [Fact]
+    public async Task CSharpRunsHoldSeparateBuildSlotsUntilTheChildExits()
+    {
+        using TempDirectory directory = new();
+        string root = CreateRepo(directory.Path);
+        string home = Path.Combine(directory.Path, "runx home");
+        PersonalTasksSettings settings = new(home, new FakeGitClient());
+        WriteScript(root, "eng/tasks/server.cs");
+        WriteScript(root, "eng/tasks/other/server.cs");
+        HoldingProcessRunner server = new();
+        RecordingProcessRunner quick = new();
+
+        Task<int> running = RunAsync(["server"], root, server, personalTasks: settings);
+        string slot;
+        try
+        {
+            ProcessRequest first = await server.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+            slot = first.Arguments[4];
+            string builds = Path.Combine(home, "builds");
+            string scriptDirectory = Assert.Single(Directory.GetDirectories(builds));
+            Assert.Equal(Path.Combine(scriptDirectory, "0"), slot);
+            Assert.True(File.Exists(slot + ".lock"));
+
+            Assert.Equal(0, await RunAsync(["server", "--", "stop", "<build-slot>"], root, quick, personalTasks: settings));
+            Assert.Equal(["run", "--file", "eng/tasks/server.cs", "--artifacts-path", Path.Combine(scriptDirectory, "1"), "--", "stop", "<build-slot>"],
+                Assert.Single(quick.Requests).Arguments);
+
+            Assert.Equal(0, await RunAsync(["other:server"], root, quick, personalTasks: settings));
+            string otherSlot = quick.Requests[^1].Arguments[4];
+            Assert.Equal("0", Path.GetFileName(otherSlot));
+            Assert.NotEqual(slot, otherSlot);
+        }
+        finally
+        {
+            server.Finish.SetResult(new ProcessResult(0));
+            await running;
+        }
+
+        Assert.Equal(0, await RunAsync(["server"], root, quick, personalTasks: settings));
+        Assert.Equal(slot, quick.Requests[^1].Arguments[4]);
+    }
+
+    [Fact]
+    public async Task CSharpDryRunDoesNotCreateBuildSlots()
+    {
+        using TempDirectory directory = new();
+        string root = CreateRepo(directory.Path);
+        string home = Path.Combine(directory.Path, "home");
+        PersonalTasksSettings settings = new(home, new FakeGitClient());
+        WriteScript(root, "eng/tasks/server.cs");
+        RecordingProcessRunner runner = new();
+        StringWriter output = new();
+
+        Assert.Equal(0, await RunAsync(["--dry-run", "server"], root, runner, output, settings));
+        Assert.Contains("--artifacts-path", output.ToString());
+        Assert.False(Directory.Exists(home));
+        Assert.Empty(runner.Requests);
+    }
+
+    [Fact]
+    public async Task UnwritableBuildFolderFailsBeforeLaunchingTheScript()
+    {
+        using TempDirectory directory = new();
+        string root = CreateRepo(directory.Path);
+        string home = Path.Combine(directory.Path, "home");
+        PersonalTasksSettings settings = new(home, new FakeGitClient());
+        WriteScript(root, "eng/tasks/server.cs");
+        WriteScript(home, "builds");
+        RecordingProcessRunner runner = new();
+        StringWriter error = new();
+
+        Assert.Equal(1, await RunAsync(["server"], root, runner, personalTasks: settings, error: error));
+        Assert.Contains("Failed to reserve a build folder", error.ToString());
+        Assert.Empty(runner.Requests);
+    }
+
+    [Fact]
     public async Task RealScriptTasksRunWithPassthroughArguments()
     {
         using TempDirectory tempDirectory = new();
@@ -388,6 +465,7 @@ public sealed class ScriptTasksTests
             new DefaultProcessRunner(),
             new FakeTaskSelector(),
             root,
+            new PersonalTasksSettings(Path.Combine(tempDirectory.Path, "home"), new FakeGitClient()),
             CancellationToken.None);
 
         Assert.Equal(2, exitCode);
@@ -395,10 +473,23 @@ public sealed class ScriptTasksTests
         Assert.Equal("a,b c", File.ReadAllText(System.IO.Path.Combine(root, "cs.txt")));
     }
 
+    private sealed class HoldingProcessRunner : IProcessRunner
+    {
+        public TaskCompletionSource<ProcessRequest> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource<ProcessResult> Finish { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<ProcessResult> RunAsync(ProcessRequest request, TextWriter error, CancellationToken cancellationToken)
+        {
+            Started.SetResult(request);
+            return Finish.Task;
+        }
+    }
+
     private static async Task<int> RunAsync(
         string[] args,
         string currentDirectory,
-        RecordingProcessRunner processRunner,
+        IProcessRunner processRunner,
         StringWriter? output = null,
         PersonalTasksSettings? personalTasks = null,
         StringWriter? error = null)

@@ -179,7 +179,7 @@ internal static class ScriptTasks
             case ".PS1":
                 return new ScriptRunner("pwsh", ["-NoLogo", "-NoProfile", "-File", path], isWindows ? 0 : 2);
             case ".CS":
-                return new ScriptRunner("dotnet", ["run", "--file", path, "--"], 3);
+                return new ScriptRunner("dotnet", ["run", "--file", path, "--artifacts-path", ScriptBuildSlots.Placeholder, "--"], 3);
             case ".CMD":
                 return isWindows ? new ScriptRunner(path, [], 1) : null;
             case ".BAT":
