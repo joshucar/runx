@@ -90,6 +90,8 @@ internal sealed class DefaultProcessRunner : IProcessRunner
             catch (OperationCanceledException)
             {
                 process.Kill(entireProcessTree: true);
+                // Kill is asynchronous. Keep any build slot until the child has exited.
+                await process.WaitForExitAsync(CancellationToken.None);
                 throw;
             }
 

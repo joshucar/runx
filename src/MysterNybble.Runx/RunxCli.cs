@@ -285,19 +285,27 @@ internal static class RunxCli
             return 0;
         }
 
-        return await RunStepsAsync(requests, processRunner, error, task.DependsOn is { Count: > 0 }, cancellationToken);
+        return await RunStepsAsync(requests, RunStepAsync, error, task.DependsOn is { Count: > 0 }, cancellationToken);
+
+        Task<ProcessResult> RunStepAsync(ProcessRequest request)
+        {
+            TaskSource source = loadResult.Config.Sources[request.TaskName];
+            return source.IsScript && source.ConfigPath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                ? ScriptBuildSlots.RunAsync(request, personalTasks?.RunxHome, processRunner, error, cancellationToken)
+                : processRunner.RunAsync(request, error, cancellationToken);
+        }
     }
 
     private static async Task<int> RunStepsAsync(
         List<ProcessRequest> requests,
-        IProcessRunner processRunner,
+        Func<ProcessRequest, Task<ProcessResult>> runStep,
         TextWriter error,
         bool reportSteps,
         CancellationToken cancellationToken)
     {
         if (!reportSteps && requests.Count == 1)
         {
-            ProcessResult result = await processRunner.RunAsync(requests[0], error, cancellationToken);
+            ProcessResult result = await runStep(requests[0]);
             return result.ExitCode;
         }
 
@@ -314,7 +322,7 @@ internal static class RunxCli
                 ProcessResult result;
                 try
                 {
-                    result = await processRunner.RunAsync(request, error, cancellationToken);
+                    result = await runStep(request);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
